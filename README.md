@@ -1,6 +1,6 @@
 # Local Political App
 
-Simple, sourced information for local elections.
+Simple, sourced information for local elections. Supports ZIP/city search via Google Civic Information API with sample data fallback.
 
 ## Setup
 
@@ -10,12 +10,12 @@ npm install
 npm run dev
 ```
 
-Open the URL shown in the terminal (usually http://localhost:5173).
+## Google Civic API (optional, for live data)
 
-## Structure
+1. Go to [Google Cloud Console](https://console.cloud.google.com/apis/library/civicinfo.googleapis.com)
+2. Enable the **Civic Information API**
+3. Create an API key
+4. For local development, copy `.env.example` to `.env` and paste your key
+5. For Render: add an environment variable named `VITE_GOOGLE_CIVIC_API_KEY` with your key, then redeploy
 
-- `src/App.jsx` – Main screens (Dashboard, Race, Candidate)
-- `src/data.js` – Sample race and candidate data
-- `src/index.css` – Styles
-
-This is a Vite + React codebase ready for further development.
+Without a key the app shows the sample Austin race.

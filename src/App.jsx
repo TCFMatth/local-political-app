@@ -1,16 +1,79 @@
 import { useState } from 'react';
-import { data } from './data';
+import { data as sampleData } from './data';
 
 export default function App() {
   const [view, setView] = useState('dashboard');
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [preferenceNote, setPreferenceNote] = useState('');
+  const [locationInput, setLocationInput] = useState('');
+  const [races, setRaces] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [usingSample, setUsingSample] = useState(true);
+  const [currentRace, setCurrentRace] = useState(null);
+
+  const API_KEY = import.meta.env.VITE_GOOGLE_CIVIC_API_KEY;
+
+  const loadRaces = async () => {
+    if (!locationInput.trim()) return;
+    setLoading(true);
+    setUsingSample(false);
+
+    if (!API_KEY) {
+      // Fall back to sample
+      setRaces([{
+        ...sampleData.race,
+        candidates: sampleData.candidates,
+        location: 'Sample data (no API key)'
+      }]);
+      setUsingSample(true);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const url = `https://www.googleapis.com/civicinfo/v2/voterinfo?address=${encodeURIComponent(locationInput)}&key=${API_KEY}`;
+      const res = await fetch(url);
+      const json = await res.json();
+
+      if (json.contests && json.contests.length > 0) {
+        const mapped = json.contests.map((contest, idx) => ({
+          race_id: `civic-${idx}`,
+          office_name: contest.office || 'Contest',
+          district_or_jurisdiction: contest.district?.name || locationInput,
+          election_date: json.election?.electionDay || 'Upcoming',
+          what_this_race_decides: contest.type === 'Referendum' 
+            ? 'This is a ballot measure.' 
+            : 'This contest elects officials or decides local issues that affect your community.',
+          source_for_summary: 'https://developers.google.com/civic-information',
+          ballotpedia: 'https://ballotpedia.org',
+          candidates: (contest.candidates || []).map((cand, cidx) => ({
+            candidate_id: `cand-${idx}-${cidx}`,
+            name: cand.name,
+            party_affiliation: cand.party || 'Nonpartisan',
+            incumbent_status: 'candidate',
+            short_bio: 'Public candidate information from Civic Information API.',
+            bio_source_url: cand.candidateUrl || 'https://ballotpedia.org',
+            campaign_website: cand.candidateUrl || '#',
+            positions: []
+          }))
+        }));
+        setRaces(mapped);
+      } else {
+        setRaces([]);
+      }
+    } catch (err) {
+      console.error(err);
+      setRaces([]);
+    }
+    setLoading(false);
+  };
 
   const getOpenQuestions = () => {
+    if (!currentRace) return [];
     const result = [];
-    data.issues.forEach(issue => {
-      const missing = data.candidates.filter(c => {
-        const pos = c.positions.find(p => p.issue_key === issue.issue_key);
+    sampleData.issues.forEach(issue => {
+      const missing = (currentRace.candidates || []).filter(c => {
+        const pos = c.positions?.find(p => p.issue_key === issue.issue_key);
         return !pos || !pos.has_statement;
       }).map(c => c.name);
       if (missing.length) result.push({ display: issue.display_name, missing });
@@ -36,44 +99,62 @@ export default function App() {
       <main>
         {view === 'dashboard' && (
           <div className="card">
-            <div className="hero-location">Austin, TX • District 5 area</div>
-            <h2>Upcoming Elections</h2>
-            <div className="candidate-row" style={{ cursor: 'pointer' }} onClick={() => setView('race')}>
-              <div>
-                <strong style={{ fontSize: '1.1rem' }}>{data.race.office_name} – {data.race.district_or_jurisdiction}</strong><br />
-                <span className="meta">{data.race.election_date} • {data.candidates.length} candidates</span>
-              </div>
-              <button>View race</button>
+            <h2>Find races near you</h2>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <input
+                type="text"
+                placeholder="Enter ZIP code or city, state"
+                value={locationInput}
+                onChange={(e) => setLocationInput(e.target.value)}
+                style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #e5e7eb', fontSize: '1rem' }}
+              />
+              <button onClick={loadRaces} disabled={loading}>
+                {loading ? 'Loading...' : 'Search'}
+              </button>
             </div>
-            <div className="source">Sources: <a href={data.race.ballotpedia} target="_blank" rel="noreferrer">Ballotpedia</a> · Official city pages</div>
+            {usingSample && races.length === 0 && (
+              <p className="meta">No API key set — showing sample data. Enter a location to try the live search (or add a key for real results).</p>
+            )}
+            {races.length === 0 && !loading && locationInput && (
+              <p className="meta">No contests found for that location, or API key is missing. Showing sample below.</p>
+            )}
+            {(races.length > 0 ? races : [{
+              ...sampleData.race,
+              candidates: sampleData.candidates,
+              location: 'Sample – Austin, TX'
+            }]).map((race, i) => (
+              <div className="candidate-row" key={i} style={{ cursor: 'pointer' }} onClick={() => { setCurrentRace(race); setView('race'); }}>
+                <div>
+                  <strong style={{ fontSize: '1.1rem' }}>{race.office_name} – {race.district_or_jurisdiction}</strong><br />
+                  <span className="meta">{race.election_date} • {(race.candidates || []).length} candidates</span>
+                  {race.location && <div className="meta">{race.location}</div>}
+                </div>
+                <button>View race</button>
+              </div>
+            ))}
+            <div className="source" style={{ marginTop: '12px' }}>
+              Live data from Google Civic Information API when a key is configured. Sample data shown otherwise.
+            </div>
           </div>
         )}
 
-        {view === 'race' && (
+        {view === 'race' && currentRace && (
           <>
             <button className="back" onClick={() => setView('dashboard')}>← Back</button>
             <div className="card">
-              <h2>{data.race.office_name} – {data.race.district_or_jurisdiction}</h2>
-              <div className="meta">Election day: {data.race.election_date}</div>
+              <h2>{currentRace.office_name} – {currentRace.district_or_jurisdiction}</h2>
+              <div className="meta">Election day: {currentRace.election_date}</div>
               <h3>What this race decides</h3>
-              <p>{data.race.what_this_race_decides}</p>
-              <div className="source"><a href={data.race.source_for_summary} target="_blank" rel="noreferrer">City of Austin</a> · <a href={data.race.ballotpedia} target="_blank" rel="noreferrer">Ballotpedia</a></div>
-              
-              <h3 style={{ marginTop: '24px' }}>Quick facts from public statements</h3>
-              <ul style={{ margin: '8px 0', paddingLeft: '20px' }}>
-                <li><strong>Housing:</strong> Both candidates have public statements. One emphasizes supply plus standards; the other emphasizes faster housing production.</li>
-                <li><strong>Public safety:</strong> One candidate has a public statement. The other has no public statement found yet.</li>
-              </ul>
-            </div>
-
-            <div className="race-summary">
-              <strong>At a glance</strong><br />
-              Housing positions differ in emphasis. Public safety information is incomplete for one candidate. All details below link to the original public sources.
+              <p>{currentRace.what_this_race_decides}</p>
+              <div className="source">
+                <a href={currentRace.source_for_summary} target="_blank" rel="noreferrer">Source</a>
+                {currentRace.ballotpedia && <> · <a href={currentRace.ballotpedia} target="_blank" rel="noreferrer">Ballotpedia</a></>}
+              </div>
             </div>
 
             <div className="card">
               <h2>Candidates</h2>
-              {data.candidates.map(c => (
+              {(currentRace.candidates || []).map(c => (
                 <div className="candidate-row" key={c.candidate_id}>
                   <div>
                     <strong>{c.name}</strong><br />
@@ -83,6 +164,7 @@ export default function App() {
                   <button onClick={() => { setSelectedCandidate(c); setView('candidate'); }}>Profile</button>
                 </div>
               ))}
+              {(currentRace.candidates || []).length === 0 && <p className="meta">No candidate details available for this contest yet.</p>}
             </div>
 
             {getOpenQuestions().length > 0 && (
@@ -93,7 +175,6 @@ export default function App() {
                     <li key={i}>{q.display} — No public statement found for: {q.missing.join(', ')}</li>
                   ))}
                 </ul>
-                <div className="source">Last checked Dec 22, 2026. Useful for voters and local reporters.</div>
               </div>
             )}
 
@@ -101,7 +182,7 @@ export default function App() {
               <h2>Explore with a few questions</h2>
               <p className="meta">Optional. Alignment uses only public statements and is not a recommendation.</p>
               <div className="questions">
-                {data.issues.map(issue => (
+                {sampleData.issues.map(issue => (
                   <div key={issue.issue_key} style={{ marginBottom: '20px' }}>
                     <strong>{issue.question_text}</strong>
                     {issue.options.map((opt, i) => (
@@ -125,58 +206,26 @@ export default function App() {
                 <span className="badge">{selectedCandidate.incumbent_status}</span>
                 <span className="badge">{selectedCandidate.party_affiliation}</span>
               </div>
-              <div className="meta">{data.race.office_name} – {data.race.district_or_jurisdiction}</div>
               <h3>About</h3>
               <p>{selectedCandidate.short_bio}</p>
               <div className="source"><a href={selectedCandidate.bio_source_url} target="_blank" rel="noreferrer">Public profile source</a></div>
-              
-              <h3 style={{ marginTop: '20px' }}>Key public positions</h3>
-              <ul style={{ margin: '8px 0', paddingLeft: '20px' }}>
+              {selectedCandidate.campaign_website && selectedCandidate.campaign_website !== '#' && (
+                <p style={{ marginTop: '16px' }}>
+                  <a className="btn secondary" href={selectedCandidate.campaign_website} target="_blank" rel="noreferrer">Campaign / profile page</a>
+                </p>
+              )}
+            </div>
+            {selectedCandidate.positions?.length > 0 && (
+              <div className="card">
+                <h2>Public statements</h2>
                 {selectedCandidate.positions.map((p, i) => (
-                  <li key={i}>
-                    <strong>{p.display}:</strong> {p.has_statement ? p.stance_summary : 'No public statement found yet.'}
-                  </li>
-                ))}
-              </ul>
-              <p style={{ marginTop: '16px' }}>
-                <a className="btn secondary" href={selectedCandidate.campaign_website} target="_blank" rel="noreferrer">Campaign / profile page</a>
-              </p>
-            </div>
-            <div className="card">
-              <h2>Public statements</h2>
-              {selectedCandidate.positions.map((p, i) => (
-                p.has_statement ? (
-                  <div key={i} style={{ marginBottom: '24px', paddingBottom: '20px', borderBottom: '1px solid var(--border)' }}>
+                  <div key={i}>
                     <strong>{p.display}</strong>
-                    <p>{p.stance_summary}</p>
-                    <div className="source">Source: <a href={p.source_url} target="_blank" rel="noreferrer">{p.source_description}</a></div>
-                    {p.media?.length > 0 && (
-                      <div className="source">
-                        Recordings: {p.media.map((m, idx) => (
-                          <span key={m.url}>{idx > 0 && ' · '}<a href={m.url} target="_blank" rel="noreferrer">{m.title}</a></span>
-                        ))}
-                      </div>
-                    )}
-                    {p.social_media?.length > 0 && (
-                      <div className="source">
-                        Social / posts: {p.social_media.map((s, idx) => (
-                          <span key={s.url}>{idx > 0 && ' · '}<a href={s.url} target="_blank" rel="noreferrer">{s.summary}</a></span>
-                        ))}
-                      </div>
-                    )}
-                    {p.comparison_note && (
-                      <div className="gap">
-                        <strong>Differing public statements</strong><br />
-                        {p.comparison_note}
-                        <div className="source">Compare the linked sources directly.</div>
-                      </div>
-                    )}
+                    <p>{p.stance_summary || 'No detailed statement available.'}</p>
                   </div>
-                ) : (
-                  <div key={i} className="gap"><strong>{p.display}</strong> — No public statement found (last checked {p.last_checked})</div>
-                )
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </main>
