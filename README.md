@@ -1,21 +1,11 @@
-# Local Political App
+## Supabase setup (login + saved location)
 
-Simple, sourced information for local elections. Supports ZIP/city search via Google Civic Information API with sample data fallback.
+1. Create a free project at [supabase.com](https://supabase.com)
+2. In the SQL editor, run the contents of `supabase_schema.sql`
+3. In Project Settings → API, copy the URL and anon key
+4. Add them as environment variables in Render:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. Redeploy
 
-## Setup
-
-```bash
-cd local-political-app
-npm install
-npm run dev
-```
-
-## Google Civic API (optional, for live data)
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/apis/library/civicinfo.googleapis.com)
-2. Enable the **Civic Information API**
-3. Create an API key
-4. For local development, copy `.env.example` to `.env` and paste your key
-5. For Render: add an environment variable named `VITE_GOOGLE_CIVIC_API_KEY` with your key, then redeploy
-
-Without a key the app shows the sample Austin race.
+Users can then sign in with a magic link, save a location, and turn notifications on. The background checker for new races can be added next.

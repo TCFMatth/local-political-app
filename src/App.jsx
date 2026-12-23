@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { data as sampleData } from './data';
+import { supabase } from './supabaseClient';
 
 export default function App() {
   const [view, setView] = useState('dashboard');
@@ -10,8 +11,71 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [usingSample, setUsingSample] = useState(true);
   const [currentRace, setCurrentRace] = useState(null);
+  const [user, setUser] = useState(null);
+  const [savedLocation, setSavedLocation] = useState('');
+  const [notify, setNotify] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
 
   const API_KEY = import.meta.env.VITE_GOOGLE_CIVIC_API_KEY;
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      if (session?.user) loadUserSettings(session.user.id);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) loadUserSettings(session.user.id);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const loadUserSettings = async (userId) => {
+    if (!supabase) return;
+    const { data } = await supabase
+      .from('user_settings')
+      .select('*')
+      .eq('user_id', userId)
+      .single();
+    if (data) {
+      setSavedLocation(data.location || '');
+      setLocationInput(data.location || '');
+      setNotify(data.notify || false);
+    }
+  };
+
+  const saveSettings = async () => {
+    if (!supabase || !user) return;
+    const { error } = await supabase
+      .from('user_settings')
+      .upsert({
+        user_id: user.id,
+        location: locationInput,
+        notify,
+        updated_at: new Date().toISOString()
+      });
+    if (!error) {
+      setSavedLocation(locationInput);
+      setAuthMessage('Location and notification preference saved.');
+    }
+  };
+
+  const signIn = async () => {
+    if (!supabase) {
+      setAuthMessage('Supabase not configured.');
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOtp({ email: authEmail });
+    setAuthMessage(error ? error.message : 'Check your email for the login link.');
+  };
+
+  const signOut = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+    setSavedLocation('');
+  };
 
   const loadRaces = async () => {
     if (!locationInput.trim()) return;
@@ -97,11 +161,63 @@ export default function App() {
       <header>
         <h1>Local Political App</h1>
         <p>Clear, sourced information for local elections</p>
+        <div style={{ marginTop: '8px', fontSize: '0.9rem' }}>
+          {user ? (
+            <>
+              Signed in as {user.email} · <button className="secondary" onClick={signOut} style={{ padding: '4px 8px', fontSize: '0.85rem' }}>Sign out</button>
+            </>
+          ) : supabase ? (
+            <span className="meta">Sign in to save your location and get notified of new races</span>
+          ) : (
+            <span className="meta">Login not configured (add Supabase keys)</span>
+          )}
+        </div>
       </header>
       <main>
         {view === 'dashboard' && (
-          <div className="card">
-            <h2>Find races near you</h2>
+          <>
+            {!user && supabase && (
+              <div className="card">
+                <h2>Sign in</h2>
+                <p className="meta">Save your location and get notified when new races appear.</p>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                  <input
+                    type="email"
+                    placeholder="Your email"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #e5e7eb' }}
+                  />
+                  <button onClick={signIn}>Send login link</button>
+                </div>
+                {authMessage && <p className="meta">{authMessage}</p>}
+              </div>
+            )}
+
+            {user && (
+              <div className="card">
+                <h2>Your location & notifications</h2>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                  <input
+                    type="text"
+                    placeholder="ZIP or city, state"
+                    value={locationInput}
+                    onChange={(e) => setLocationInput(e.target.value)}
+                    style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #e5e7eb' }}
+                  />
+                  <button onClick={saveSettings}>Save</button>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+                  Notify me when new races appear for this location
+                </label>
+                {savedLocation && <p className="meta">Saved location: {savedLocation}</p>}
+                {authMessage && <p className="meta">{authMessage}</p>}
+              </div>
+            )}
+
+            <div className="card">
+              <h2>Find races near you</h2>
             <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
               <input
                 type="text"
