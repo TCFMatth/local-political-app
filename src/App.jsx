@@ -255,6 +255,7 @@ export default function App() {
               Live data from Google Civic Information API when a key is configured. Sample data shown otherwise.
             </div>
           </div>
+          </>
         )}
 
         {view === 'race' && currentRace && (
