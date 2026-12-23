@@ -43,15 +43,17 @@ export default function App() {
           election_date: json.election?.electionDay || 'Upcoming',
           what_this_race_decides: contest.type === 'Referendum' 
             ? 'This is a ballot measure.' 
-            : 'This contest elects officials or decides local issues that affect your community.',
+            : `This is the next election for this office. Candidates marked as incumbents are current officeholders running for re-election.`,
           source_for_summary: 'https://developers.google.com/civic-information',
           ballotpedia: 'https://ballotpedia.org',
           candidates: (contest.candidates || []).map((cand, cidx) => ({
             candidate_id: `cand-${idx}-${cidx}`,
             name: cand.name,
             party_affiliation: cand.party || 'Nonpartisan',
-            incumbent_status: 'candidate',
-            short_bio: 'Public candidate information from Civic Information API.',
+            incumbent_status: cand.incumbent ? 'incumbent (running for re-election)' : 'candidate',
+            short_bio: cand.incumbent 
+              ? 'Current officeholder running for re-election in this contest.' 
+              : 'Candidate in this contest.',
             bio_source_url: cand.candidateUrl || 'https://ballotpedia.org',
             campaign_website: cand.candidateUrl || '#',
             positions: []
@@ -128,6 +130,7 @@ export default function App() {
                   <strong style={{ fontSize: '1.1rem' }}>{race.office_name} – {race.district_or_jurisdiction}</strong><br />
                   <span className="meta">{race.election_date} • {(race.candidates || []).length} candidates</span>
                   {race.location && <div className="meta">{race.location}</div>}
+                  <div className="meta">Shows who is on the ballot (including current officeholders running for re-election)</div>
                 </div>
                 <button>View race</button>
               </div>
